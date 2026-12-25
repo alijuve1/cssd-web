@@ -1,37 +1,38 @@
 <?php
-session_start();
-include "config.php";
-
-if (!isset($_SESSION["user_id"])) {
-    header("Location: login.php");
-    exit();
-}
-
-$user_id = $_SESSION["user_id"];
-$message = "";
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-
-    $current_password = $_POST["current_password"];
-    $new_password = $_POST["new_password"];
-    $confirm_password = $_POST["confirm_password"];
-
-    $user = mysqli_fetch_assoc(mysqli_query($conn, "
-        SELECT * FROM users WHERE user_id='$user_id'
-    "));
-
-    if ($current_password != $user["password"]) {
-        $message = "Current password is incorrect.";
-    } elseif ($new_password != $confirm_password) {
-        $message = "New password and confirmation do not match.";
+require_once __DIR__ . '/account_security.php';
+cssd_session();
+require __DIR__ . '/config.php';
+$current_user = cssd_current_user($conn);
+$user_id = (int) $current_user['user_id'];
+$message = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    cssd_csrf_check();
+    $current_password = cssd_text($_POST, 'current_password');
+    $new_password = cssd_text($_POST, 'new_password');
+    $confirm_password = cssd_text($_POST, 'confirm_password');
+    if (!cssd_verified($current_password, (string) $current_user['password'])) {
+        $message = 'Current password is incorrect.';
+    } elseif ($new_password !== $confirm_password) {
+        $message = 'New password and confirmation do not match.';
+    } elseif (!cssd_password_valid($new_password)) {
+        $message = 'Use a password of 12 to 72 bytes, without null characters.';
     } else {
-        mysqli_query($conn, "
-            UPDATE users 
-            SET password='$new_password'
-            WHERE user_id='$user_id'
-        ");
-
-        $message = "Password changed successfully.";
+        try {
+            $hash = cssd_hash($new_password);
+            $previous = (string) $current_user['password'];
+            $stmt = $conn->prepare('UPDATE users SET password = ? WHERE user_id = ? AND password = ?');
+            $stmt->bind_param('sis', $hash, $user_id, $previous); $stmt->execute();
+            if ($stmt->affected_rows !== 1) {
+                $message = 'Password changed in another request. Sign in again.';
+            } else {
+                session_regenerate_id(true);
+                $_SESSION['account_csrf'] = bin2hex(random_bytes(32));
+                $message = 'Password changed successfully.';
+            }
+        } catch (mysqli_sql_exception $e) {
+            error_log('CSSD change password database failure, code ' . $e->getCode());
+            $message = 'Could not change password. Try again.';
+        }
     }
 }
 ?>
@@ -57,11 +58,12 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
             <?php if ($message != "") { ?>
                 <div class="alert alert-info">
-                    <?php echo $message; ?>
+                    <?php echo cssd_h($message); ?>
                 </div>
             <?php } ?>
 
             <form method="POST">
+                        <input type="hidden" name="account_csrf" value="<?php echo cssd_h($_SESSION['account_csrf']); ?>">
 
                 <div class="mb-3">
                     <label class="form-label">Current Password</label>

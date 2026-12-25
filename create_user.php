@@ -1,40 +1,26 @@
 <?php
-session_start();
-include "config.php";
-
-if (!isset($_SESSION["user_id"])) {
-    header("Location: login.php");
-    exit();
+require_once __DIR__ . '/account_security.php';
+cssd_session();
+require __DIR__ . '/config.php';
+cssd_current_user($conn, true);
+$message = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    cssd_csrf_check();
+    try {
+        [$full_name, $username, $email, $role_id, $department_id] = cssd_account_fields($conn, $_POST);
+        $password = cssd_text($_POST, 'password');
+        if (!cssd_password_valid($password)) { throw new InvalidArgumentException('Use a password of 12 to 72 bytes, without null characters.'); }
+        if (cssd_username_taken($conn, $username)) { throw new InvalidArgumentException('Username is already in use.'); }
+        $hash = cssd_hash($password);
+        $stmt = $conn->prepare("INSERT INTO users (full_name, username, password, email, role_id, department_id, account_status) VALUES (?, ?, ?, ?, ?, ?, 'active')");
+        $stmt->bind_param('ssssii', $full_name, $username, $hash, $email, $role_id, $department_id);
+        $stmt->execute();
+        $message = 'User created successfully.';
+    } catch (InvalidArgumentException $e) { $message = $e->getMessage();
+    } catch (mysqli_sql_exception $e) { error_log('CSSD create user database failure, code ' . $e->getCode()); $message = 'Could not create user. Check the details and try again.'; }
 }
-
-if ($_SESSION["role_id"] != 1) {
-    die("Access denied. Admin only.");
-}
-
-$message = "";
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $full_name = $_POST["full_name"];
-    $username = $_POST["username"];
-    $password = $_POST["password"];
-    $email = $_POST["email"];
-    $role_id = $_POST["role_id"];
-    $department_id = $_POST["department_id"];
-
-    $sql = "INSERT INTO users
-            (full_name, username, password, email, role_id, department_id)
-            VALUES
-            ('$full_name', '$username', '$password', '$email', '$role_id', '$department_id')";
-
-    if (mysqli_query($conn, $sql)) {
-        $message = "User created successfully.";
-    } else {
-        $message = "Error: " . mysqli_error($conn);
-    }
-}
-
-$roles = mysqli_query($conn, "SELECT * FROM roles ORDER BY role_name ASC");
-$departments = mysqli_query($conn, "SELECT * FROM departments ORDER BY department_name ASC");
+$roles = $conn->query('SELECT * FROM roles ORDER BY role_name ASC');
+$departments = $conn->query('SELECT * FROM departments ORDER BY department_name ASC');
 ?>
 
 <!DOCTYPE html>
@@ -57,11 +43,12 @@ $departments = mysqli_query($conn, "SELECT * FROM departments ORDER BY departmen
 
             <?php if ($message != "") { ?>
                 <div class="alert alert-info">
-                    <?php echo $message; ?>
+                    <?php echo cssd_h($message); ?>
                 </div>
             <?php } ?>
 
             <form method="POST">
+                        <input type="hidden" name="account_csrf" value="<?php echo cssd_h($_SESSION['account_csrf']); ?>">
 
                 <div class="mb-3">
                     <label class="form-label">Full Name</label>
@@ -75,7 +62,7 @@ $departments = mysqli_query($conn, "SELECT * FROM departments ORDER BY departmen
 
                 <div class="mb-3">
                     <label class="form-label">Password</label>
-                    <input type="text" name="password" class="form-control" required>
+                    <input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="72" class="form-control" required>
                 </div>
 
                 <div class="mb-3">
@@ -89,8 +76,8 @@ $departments = mysqli_query($conn, "SELECT * FROM departments ORDER BY departmen
                         <option value="">Select Role</option>
 
                         <?php while ($role = mysqli_fetch_assoc($roles)) { ?>
-                            <option value="<?php echo $role["role_id"]; ?>">
-                                <?php echo $role["role_name"]; ?>
+                            <option value="<?php echo cssd_h($role["role_id"]); ?>">
+                                <?php echo cssd_h($role["role_name"]); ?>
                             </option>
                         <?php } ?>
 
@@ -103,8 +90,8 @@ $departments = mysqli_query($conn, "SELECT * FROM departments ORDER BY departmen
                         <option value="">Select Department</option>
 
                         <?php while ($dept = mysqli_fetch_assoc($departments)) { ?>
-                            <option value="<?php echo $dept["department_id"]; ?>">
-                                <?php echo $dept["department_name"]; ?>
+                            <option value="<?php echo cssd_h($dept["department_id"]); ?>">
+                                <?php echo cssd_h($dept["department_name"]); ?>
                             </option>
                         <?php } ?>
 

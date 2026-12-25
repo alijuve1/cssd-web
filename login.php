@@ -1,26 +1,31 @@
 <?php
-session_start();
-include "config.php";
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $username = $_POST["username"];
-    $password = $_POST["password"];
-
-    $sql = "SELECT * FROM users WHERE username='$username' AND password='$password'";
-    $result = mysqli_query($conn, $sql);
-
-    if (mysqli_num_rows($result) == 1) {
-        $user = mysqli_fetch_assoc($result);
-
-        $_SESSION["user_id"] = $user["user_id"];
-        $_SESSION["full_name"] = $user["full_name"];
-        $_SESSION["role_id"] = $user["role_id"];
-        $_SESSION["department_id"] = $user["department_id"];
-
-        header("Location: http://localhost/cssd_project/dashboard.php");
-        exit();
-    } else {
-        $error = "Invalid username or password";
+require_once __DIR__ . '/account_security.php';
+cssd_session();
+require __DIR__ . '/config.php';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    cssd_csrf_check();
+    $username = trim(cssd_text($_POST, 'username'));
+    $password = cssd_text($_POST, 'password');
+    $error = 'Invalid username or password, or inactive account.';
+    try {
+        $stmt = $conn->prepare('SELECT * FROM users WHERE username = ? LIMIT 2');
+        $stmt->bind_param('s', $username); $stmt->execute();
+        $result = $stmt->get_result();
+        $user = $result->num_rows === 1 ? $result->fetch_assoc() : null;
+        if ($username !== '' && $password !== '' && $user &&
+            strtolower((string) $user['account_status']) === 'active' &&
+            cssd_verified($password, (string) $user['password'])) {
+            session_regenerate_id(true);
+            $_SESSION = [
+                'user_id' => (int) $user['user_id'], 'full_name' => $user['full_name'],
+                'role_id' => (int) $user['role_id'], 'department_id' => $user['department_id'],
+                'account_csrf' => bin2hex(random_bytes(32))
+            ];
+            header('Location: dashboard.php'); exit;
+        }
+    } catch (mysqli_sql_exception $e) {
+        error_log('CSSD login database failure, code ' . $e->getCode());
+        $error = 'Sign-in is temporarily unavailable.';
     }
 }
 ?>
@@ -47,11 +52,12 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
                     <?php
                     if (isset($error)) {
-                        echo "<div class='alert alert-danger'>$error</div>";
+                        echo "<div class='alert alert-danger'>" . cssd_h($error) . "</div>";
                     }
                     ?>
 
                     <form method="POST" action="login.php">
+                        <input type="hidden" name="account_csrf" value="<?php echo cssd_h($_SESSION['account_csrf']); ?>">
                         <div class="mb-3">
                             <label class="form-label">Username</label>
                             <input type="text" name="username" class="form-control" required>
