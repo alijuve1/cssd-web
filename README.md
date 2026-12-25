@@ -53,3 +53,7 @@ Ali Alsubaie
 
 ### Status update
 ![Update sterilization status](screenshots/update-status.png)
+
+## Companion Mobile App
+
+[View the React Native and Expo mobile app](https://github.com/alijuve1/cssd-mobile)
