@@ -37,3 +37,19 @@ database schema.
 ## Author
 
 Ali Alsubaie
+## Screenshots
+
+### Login
+![Login page](screenshots/login.png)
+
+### Dashboard
+![CSSD dashboard overview](screenshots/dashboard-overview.png)
+
+### Urgent request
+![Urgent instrument request](screenshots/urgent-request.png)
+
+### Request details
+![Request details and status timeline](screenshots/request-details.png)
+
+### Status update
+![Update sterilization status](screenshots/update-status.png)
